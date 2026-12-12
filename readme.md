@@ -129,4 +129,5 @@ Durante la validación del sistema se ejecutaron **16 casos de prueba (`CP-01` a
 * Transacciones ACID en Python (`COMMIT` en cobro/renovación y `ROLLBACK` ante duplicidad de inscripciones o folios).
 * Validación `$jsonSchema` en MongoDB, consultas SQL con funciones de ventana (`SUM() OVER`) y pipelines de agregación polimórficos (`$unwind` + `$ifNull`).
 
-El informe técnico completo, los diagramas y las capturas comentadas de las pruebas se encuentran dentro de la carpeta `doc/`.
+El informe técnico completo, los diagramas y las capturas comentadas de las pruebas se encuentran en el documento doctoFinalBDA_AVM.PDF
+.
