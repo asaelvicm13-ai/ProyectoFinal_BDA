@@ -1,0 +1,388 @@
+CREATE TYPE nombre_completo AS (
+    nombre VARCHAR(60),
+    ap_paterno VARCHAR(60),
+    ap_materno VARCHAR(60)
+);
+CREATE DOMAIN correo_dom AS VARCHAR(120) CHECK (VALUE ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$');
+CREATE DOMAIN telefono_dom AS VARCHAR(20) CHECK (VALUE ~ '^[0-9+\-\s()]{10,20}$');
+CREATE DOMAIN monto_positivo_dom AS NUMERIC(10, 2) CHECK (VALUE > 0);
+CREATE DOMAIN entero_positivo_dom AS INTEGER CHECK (VALUE > 0);
+
+CREATE TYPE estatus_membresia_enum AS ENUM ('Activo', 'Vencido', 'Suspendido');
+CREATE TYPE estatus_laboral_enum   AS ENUM ('Activo', 'Inactivo');
+CREATE TYPE turno_enum  AS ENUM ('Matutino', 'Vespertino', 'Mixto');
+CREATE TYPE metodo_pago_enum AS ENUM ('Efectivo', 'Tarjeta', 'Transferencia');
+CREATE TYPE resultado_validacion_enum AS ENUM ('Permitido', 'Denegado');
+CREATE TYPE estatus_inscripcion_enum  AS ENUM ('Confirmada', 'Cancelada', 'Asistio');
+CREATE TYPE dia_semana_enum AS ENUM ('Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado', 'Domingo');
+create table persona (
+	id_persona serial,
+	nombre_com nombre_completo not null,
+	correo_electronico correo_dom  not null unique,
+	telefono telefono_dom not null,
+	fecha_nacimiento date not null check (fecha_nacimiento < current_date),
+	fecha_alta date not null default current_date,
+	primary key (id_persona)
+);
+create table plan_membresia (
+	id_plan serial primary key,
+	nombre_plan varchar(80) not null unique,
+	duracion entero_positivo_dom not null,
+	precio numeric(10,2) not null check (precio >= 0),
+	descripcion text,
+	asesoria boolean not null default false
+);
+create table entrenador(
+	id_entrenador integer primary key,
+	especialidad varchar(80) not null,
+	certificacion varchar(100) not null,
+	turno turno_enum not null,
+	estatus_laboral estatus_laboral_enum not null default 'Activo',
+	constraint fk_entrenador_persona foreign key (id_entrenador) references persona(id_persona) on delete restrict
+);
+create table personal_administrativo(
+	id_personal integer primary key,
+	puesto varchar(80) not null,
+	caja_asignada varchar(30),
+	turno turno_enum not null,
+	estatus_laboral estatus_laboral_enum not null default 'Activo',
+	constraint fk_personaladmin_persona foreign key (id_personal) references persona(id_persona) on delete restrict
+);
+create table socio(
+	id_socio integer primary key,
+	fk_plan integer,
+	fecha_vencimiento_plan date,
+	estatus_membresia estatus_membresia_enum not null default 'Vencido',
+	constraint fk_socio_plan foreign key (fk_plan) references plan_membresia(id_plan) on delete restrict,
+	constraint fk_socio_persona foreign key (id_socio) references persona(id_persona) on delete restrict
+);
+create table contacto_emergencia(
+	id_contacto serial primary key,
+	nombre_com nombre_completo not null,
+	telefono telefono_dom not null,
+	fk_socio integer not null,
+	constraint fk_contacto_socio foreign key (fk_socio) references socio(id_socio) on delete cascade
+);
+create table clase_grupal(
+	id_clase serial primary key,
+	nombre_clase varchar(80) not null,
+	disciplina varchar(80) not null,
+	hora_inicio time not null,
+	dia_semana dia_semana_enum not null, 
+	duracion_min entero_positivo_dom not null,
+	cupo_max entero_positivo_dom not null,
+	fk_entrenador integer not null,
+	constraint fk_clase_entrenador foreign key (fk_entrenador) references entrenador(id_entrenador) on delete restrict
+);
+create table inscripcion_clase(
+	id_inscripcion serial primary key,
+	fk_clase integer not null references clase_grupal(id_clase) on delete restrict,
+	fk_socio integer not null references socio (id_socio) on delete restrict,
+	fecha_sesion date not null,
+	fecha_registro timestamp not null default current_timestamp,
+	estatus_inscripcion estatus_inscripcion_enum not null default 'Confirmada',
+	constraint uq_inscripcion_unica unique (fk_clase, fk_socio, fecha_sesion)
+);
+create table asistencia (
+	id_asistencia serial primary key,
+	resultado_validacion resultado_validacion_enum not null,
+	fecha_hora timestamp not null default current_timestamp,
+	observaion text,
+	fk_socio integer not null references socio(id_socio) on delete restrict,
+	fk_personal_adm integer not null references personal_administrativo(id_personal) on delete restrict
+);
+create table pago (
+	folio varchar(30) primary key,
+	fecha_hora timestamp not null default current_timestamp,
+	monto monto_positivo_dom not null,
+	metodo_pago metodo_pago_enum not null,
+	fecha_inicio_periodo date not null,
+	fecha_fin_periodo date not null,
+	fk_plan integer not null references plan_membresia(id_plan) on delete restrict,
+	fk_socio integer not null references socio(id_socio) on delete restrict,
+	fk_personal_adm integer not null references personal_administrativo(id_personal) on delete restrict,
+	constraint chk_periodo_valido check (fecha_inicio_periodo < fecha_fin_periodo)
+);
+-- ============================================================
+-- POBLADO DE LA BASE DE DATOS - GIMNASIO
+-- Orden: padre -> hijo para respetar FKs
+-- ============================================================
+
+BEGIN;
+
+-- ============================================================
+-- 1. PERSONAS (10 personas base)
+--    - 1-3: entrenadores
+--    - 4-5: personal administrativo
+--    - 6-10: socios
+-- ============================================================
+INSERT INTO persona (nombre_com, correo_electronico, telefono, fecha_nacimiento, fecha_alta) VALUES
+(ROW('Carlos', 'Mendoza', 'Rivas')::nombre_completo,      'carlos.mendoza@fitlife.com',   '555-100-2001', '1985-03-12', '2023-01-10'),
+(ROW('Laura', 'Gomez', 'Pineda')::nombre_completo,        'laura.gomez@fitlife.com',      '555-100-2002', '1990-07-25', '2023-01-15'),
+(ROW('Miguel', 'Torres', 'Salas')::nombre_completo,       'miguel.torres@fitlife.com',    '555-100-2003', '1988-11-02', '2023-02-01'),
+(ROW('Ana', 'Ramirez', 'Cortes')::nombre_completo,        'ana.ramirez@fitlife.com',      '555-100-2004', '1992-05-18', '2023-02-10'),
+(ROW('Jorge', 'Hernandez', 'Luna')::nombre_completo,      'jorge.hernandez@fitlife.com',  '555-100-2005', '1987-09-30', '2023-02-20'),
+(ROW('Sofia', 'Vargas', 'Medina')::nombre_completo,       'sofia.vargas@gmail.com',       '555-200-3001', '1995-01-14', '2023-03-05'),
+(ROW('Diego', 'Castillo', 'Nava')::nombre_completo,       'diego.castillo@gmail.com',     '555-200-3002', '1998-06-22', '2023-03-12'),
+(ROW('Valeria', 'Ortiz', 'Bermudez')::nombre_completo,    'valeria.ortiz@hotmail.com',    '555-200-3003', '2000-04-08', '2023-04-01'),
+(ROW('Ricardo', 'Flores', 'Aguilar')::nombre_completo,    'ricardo.flores@yahoo.com',     '555-200-3004', '1993-12-17', '2023-04-18'),
+(ROW('Paola', 'Jimenez', 'Rojas')::nombre_completo,       'paola.jimenez@gmail.com',      '555-200-3005', '1997-08-03', '2023-05-02');
+-- ============================================================
+-- 2. PLANES DE MEMBRESIA
+-- ============================================================
+INSERT INTO plan_membresia (nombre_plan, duracion, precio, descripcion, asesoria) VALUES
+('Basico Mensual',        30,  450.00, 'Acceso a area de pesas y cardio',                         false),
+('Intermedio Mensual',    30,  750.00, 'Acceso a pesas, cardio y clases grupales',                true),
+('Premium Mensual',       30, 1200.00, 'Acceso total, asesoria nutricional y entrenador personal', true),
+('Basico Trimestral',     90, 1200.00, 'Acceso a area de pesas y cardio por 3 meses',             false),
+('Premium Anual',        365, 12000.00,'Acceso total por un año con asesoria incluida',           true);
+-- ============================================================
+-- 3. ENTRENADORES (personas 1-3)
+-- ============================================================
+INSERT INTO entrenador (id_entrenador, especialidad, certificacion, turno, estatus_laboral) VALUES
+(1, 'Musculacion',       'NSCA-CPT',        'Matutino',   'Activo'),
+(2, 'Yoga y Pilates',    'RYT-200',         'Vespertino', 'Activo'),
+(3, 'Crossfit',          'CrossFit Level 2','Mixto',      'Activo');
+-- ============================================================
+-- 4. PERSONAL ADMINISTRATIVO (personas 4-5)
+-- ============================================================
+INSERT INTO personal_administrativo (id_personal, puesto, caja_asignada, turno, estatus_laboral) VALUES
+(4, 'Recepcionista',   'Caja 1', 'Matutino',   'Activo'),
+(5, 'Gerente de Sucursal', NULL,  'Mixto',     'Activo');
+-- ============================================================
+-- 5. SOCIOS (personas 6-10)
+-- ============================================================
+INSERT INTO socio (id_socio, fk_plan, fecha_vencimiento_plan, estatus_membresia) VALUES
+(6,  1, '2025-12-31', 'Activo'),
+(7,  2, '2025-11-30', 'Activo'),
+(8,  3, '2026-01-15', 'Activo'),
+(9,  4, '2025-10-01', 'Vencido'),
+(10, 5, '2026-05-20', 'Activo');
+-- ============================================================
+-- 6. CONTACTOS DE EMERGENCIA
+-- ============================================================
+INSERT INTO contacto_emergencia (nombre_com, telefono, fk_socio) VALUES
+(ROW('Marta', 'Vargas', 'Lopez')::nombre_completo,     '555-300-4001', 6),
+(ROW('Luis', 'Castillo', 'Ramos')::nombre_completo,    '555-300-4002', 7),
+(ROW('Elena', 'Ortiz', 'Fuentes')::nombre_completo,    '555-300-4003', 8),
+(ROW('Pedro', 'Flores', 'Mendez')::nombre_completo,    '555-300-4004', 9),
+(ROW('Lucia', 'Jimenez', 'Pardo')::nombre_completo,    '555-300-4005', 10);
+-- ============================================================
+-- 7. CLASES GRUPALES
+-- ============================================================
+INSERT INTO clase_grupal (nombre_clase, disciplina, hora_inicio, dia_semana, duracion_min, cupo_max, fk_entrenador) VALUES
+('Spinning Matutino',   'Ciclismo indoor', '07:00', 'Lunes',     60, 20, 1),
+('Yoga Relax',          'Yoga',            '18:00', 'Martes',    75, 15, 2),
+('Crossfit WOD',        'Crossfit',        '19:00', 'Miercoles', 60, 12, 3),
+('Pilates Core',        'Pilates',         '09:00', 'Jueves',    50, 18, 2),
+('Funcional Express',   'Entrenamiento funcional', '20:00', 'Viernes', 45, 25, 1);
+-- ============================================================
+-- 8. INSCRIPCIONES A CLASES
+--    (fk_clase, fk_socio, fecha_sesion) unica
+-- ============================================================
+INSERT INTO inscripcion_clase (fk_clase, fk_socio, fecha_sesion, estatus_inscripcion) VALUES
+(1, 6,  '2025-06-02', 'Confirmada'),   -- Lunes
+(2, 7,  '2025-06-03', 'Confirmada'),   -- Martes
+(3, 8,  '2025-06-04', 'Asistio'),      -- Miercoles
+(4, 6,  '2025-06-05', 'Confirmada'),   -- Jueves
+(5, 9,  '2025-06-06', 'Cancelada'),    -- Viernes
+(1, 10, '2025-06-09', 'Confirmada'),   -- Lunes
+(2, 6,  '2025-06-10', 'Asistio'),      -- Martes
+(3, 10, '2025-06-11', 'Confirmada');   -- Miercoles
+-- ============================================================
+-- 9. ASISTENCIAS (validadas por personal administrativo)
+-- ============================================================
+INSERT INTO asistencia (resultado_validacion, fecha_hora, observaion, fk_socio, fk_personal_adm) VALUES
+('Permitido', '2025-06-02 07:05:00', 'Ingreso puntual',                 6,  4),
+('Permitido', '2025-06-03 18:10:00', 'Ingreso con 10 min de retraso',   7,  4),
+('Denegado',  '2025-06-04 19:00:00', 'Membresia vencida',               8,  4),
+('Permitido', '2025-06-05 09:02:00', 'Ingreso normal',                  6,  5),
+('Denegado',  '2025-06-06 20:00:00', 'No se presento a clase cancelada',9,  5),
+('Permitido', '2025-06-09 07:00:00', 'Ingreso puntual',                 10, 4);
+-- ============================================================
+-- 10. PAGOS
+--     - monto > 0 (dominio)
+--     - fecha_inicio_periodo < fecha_fin_periodo
+-- ============================================================
+INSERT INTO pago (folio, fecha_hora, monto, metodo_pago, fecha_inicio_periodo, fecha_fin_periodo, fk_plan, fk_socio, fk_personal_adm) VALUES
+('PAG-2025-001', '2025-01-05 10:15:00', 450.00,   'Efectivo',      '2025-01-05', '2025-02-04', 1, 6,  4),
+('PAG-2025-002', '2025-01-10 11:30:00', 750.00,   'Tarjeta',       '2025-01-10', '2025-02-09', 2, 7,  4),
+('PAG-2025-003', '2025-01-15 12:00:00', 1200.00,  'Transferencia', '2025-01-15', '2025-02-14', 3, 8,  5),
+('PAG-2025-004', '2025-02-05 09:45:00', 450.00,   'Efectivo',      '2025-02-05', '2025-03-06', 1, 6,  4),
+('PAG-2025-005', '2025-02-10 16:20:00', 750.00,   'Tarjeta',       '2025-02-10', '2025-03-11', 2, 7,  5),
+('PAG-2025-006', '2025-03-01 10:00:00', 1200.00,  'Efectivo',      '2025-03-01', '2025-03-31', 4, 9,  4),
+('PAG-2025-007', '2025-03-15 14:30:00', 12000.00, 'Transferencia', '2025-03-15', '2026-03-14', 5, 10, 5);
+--Crear vistas
+create or replace view cupo_disponible as
+select
+	c.id_clase,
+    c.nombre_clase,
+    c.disciplina,
+    c.dia_semana,
+    c.hora_inicio,
+    i.fecha_sesion,
+    c.cupo_max,
+	count(i.id_inscripcion) filter (where i.estatus_inscripcion = 'Confirmada') AS inscritos_confirmados,
+	(c.cupo_max - count(i.id_inscripcion) filter (where i.estatus_inscripcion = 'Confirmada')) AS cupo_disponible
+FROM clase_grupal c
+LEFT JOIN inscripcion_clase i on c.id_clase = i.fk_clase
+group by c.id_clase, c.nombre_clase, c.disciplina, c.dia_semana, i.fecha_sesion, c.cupo_max;
+create or replace view perfil_socio as
+select 
+	s.id_socio,
+	(p.nombre_com).nombre as nombre,
+	(p.nombre_com).ap_paterno as ap_paterno,
+	(p.nombre_com).ap_materno as ap_materno,
+	p.correo_electronico,
+	p.telefono,
+	p.fecha_nacimiento,
+	p.fecha_alta,
+	s.estatus_membresia,
+	s.fecha_vencimiento_plan,
+	pl.nombre_plan,
+	CONCAT_WS(' ', 'ID ' || s.id_socio::text, '-', (p.nombre_com).nombre, (p.nombre_com).ap_paterno) as texto_opcion
+	from socio s
+	join persona p on s.id_socio = p.id_persona
+	left join plan_membresia pl on pl.id_plan = s.fk_plan;
+create or replace view perfil_entrenadores as
+select
+	e.id_entrenador,
+	(p.nombre_com).nombre as nombre,
+	(p.nombre_com).ap_paterno as ap_paterno,
+	(p.nombre_com).ap_materno as ap_materno,
+	p.correo_electronico,
+	p.telefono,
+	p.fecha_nacimiento,
+	p.fecha_alta,
+	e.especialidad,
+	e.certificacion,
+	e.turno,
+	e.estatus_laboral,
+	CONCAT_WS(' ', 'ID ' || e.id_entrenador::text, '-', (p.nombre_com).nombre, (p.nombre_com).ap_paterno) as texto_opcion
+	from entrenador e
+	join persona p on p.id_persona = e.id_entrenador;
+create or replace view perfil_personal as
+select
+	pa.id_personal,
+	(p.nombre_com).nombre as nombre,
+	(p.nombre_com).ap_paterno as ap_paterno,
+	(p.nombre_com).ap_materno as ap_materno,
+	p.correo_electronico,
+	p.telefono,
+	p.fecha_nacimiento,
+	p.fecha_alta,
+	pa.puesto,
+	pa.caja_asignada,
+	pa.turno,
+	pa.estatus_laboral,
+	CONCAT_WS(' ', 'ID ' || pa.id_personal::text, '-', (p.nombre_com).nombre, (p.nombre_com).ap_paterno) as texto_opcion
+	from personal_administrativo pa
+	join persona p on p.id_persona = pa.id_personal;
+--Validar que toda persona creada pertenezca a al menos una subclase.
+create or replace function validar_personal_total()
+returns trigger as $$
+begin
+	if not exists (select 1 from socio where id_socio = new.id_persona)
+		and not exists (select 1 from entrenador where id_entrenador = new.id_persona)
+		and not exists (select 1 from personal_administrativo where id_personal = new.id_persona) then
+			raise exception 'la persona debe tener asignada, un titulo como socio, entrenador o personal_administrativo';
+	end if;
+	return NULL;
+end
+$$ language plpgsql;
+create constraint trigger trg_persona_participacion_total
+after insert on persona
+deferrable initially deferred for each row
+execute function validar_personal_total();
+---Funcion para validar que un administrativo en caja este este activo al realizar un cobro o registrar la asistencia
+create or replace function validar_personal_activo()
+returns trigger as $$
+declare
+	v_estatus estatus_laboral_enum;
+begin
+		select estatus_laboral into v_estatus
+		from personal_administrativo
+		where id_personal = new.fk_personal_adm;
+
+		if v_estatus is distinct from 'Activo' then
+			raise exception 'Operacion rechaza, ya que el personal no se encuentra actualmente activo';
+		end if;
+		return new;
+end;
+$$ language plpgsql;
+create trigger tgr_pago_personal_act
+before insert on pago for each row
+execute function validar_personal_activo();
+
+create trigger tgr_asistencia_personal_act
+before insert on asistencia for each row
+execute function validar_personal_activo();
+
+--Funcion para validar que un entrenador este activo al asignar a una clase grupal
+create or replace function validar_entrenador_activo()
+returns trigger as $$
+declare
+	v_estatus estatus_laboral_enum;
+begin
+	select estatus_laboral into v_estatus
+	from asistecia
+	where id_entrenador = new.fk_entrenador;
+	if v_estatus is distinct from 'Activo' then
+		raise exception 'Operacion rechaza, el entrenador no esta activo';
+	end if;
+	return new;
+end;
+$$ language plpgsql;
+create trigger tgr_clase_entrenador
+before insert on clase_grupal for each row
+execute function validar_entrenador_activo();
+--Validar una inscripcion a clase grupal verficando la fecha y vigencia del socio
+create or replace function validar_inscripcion_clase()
+returns trigger as $$
+declare 
+	v_estatus estatus_membresia_enum;
+	v_vencimiento date;
+begin
+	if TG_OP = 'INSERT' and new.fecha_sesion < current_date then
+		raise exception 'No se puede inscribir en fechas pasadas :D';
+	end if;
+	--validar que el soscio este activo y con su memebresia vigente
+	select estatus_membresia, fecha_vencimiento_plan
+	into v_estatus, v_vencimiento
+	from socio
+	where id_socio = new.fk_socio;
+	if v_estatus is distinct from 'Activo' or v_vencimiento < current_date then
+		raise exception 'El socio no cuenta con membresia vigente';
+	end if;
+	return new;
+end;
+$$ language plpgsql;
+create trigger tgr_validar_inscripcion_clase
+before insert on inscripcion_clase for each row
+execute function validar_inscripcion_clase();
+
+---Funcion para actualizar de manera automatica el estado de membresia de un socio
+create or replace function actualizar_socio_membresia()
+returns void as $$
+begin
+	update socio set estatus_membresia = 'Vencido'
+	where estatus_membresia = 'Activo' and fecha_vencimiento < current_date;
+end;
+$$ language plpgsql;
+--Crear roles permisos y roles
+create role recepcionista with login password 'recepPassword123';
+create role admin_gym with login password 'AdminPassword123';
+create role entrenador with login password 'couchPassword123';
+revoke all on all tables in schema public from public;
+grant connect on database bd_iron_pulse to admin_gym, recepcionista,entrenador;
+grant usage on schema public to admin_gym, recepcionista,entrenador;
+grant all privileges on all tables in schema public to admin_gym;
+grant all privileges on all sequences in schema public to admin_gym;
+grant execute on all functions in schema public to admin_gym;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO recepcionista;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO admin_gym;	
+grant select, insert, update on persona, socio, contacto_emergencia, inscripcion_clase to recepcionista;
+grant select, insert on pago, asistencia to recepcionista;
+grant select on plan_membresia, clase_grupal, entrenador, personal_administrativo, perfil_socio, perfil_entrenadores, perfil_personal, cupo_disponible to recepcionista;
+grant execute on function actualizar_socio_membresia() to recepcionista;
+grant select on clase_grupal, inscripcion_clase, perfil_socio, perfil_entrenadores, cupo_disponible to entrenador;
